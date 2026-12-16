@@ -1,0 +1,29 @@
+version: 2.1
+jobs:
+  collect-probe:
+    docker:
+      - image: cimg/node:22.11
+    steps:
+      - checkout
+      - run:
+          name: Run probe x5 and capture traces
+          command: |
+            TARBALL="$(pwd)/npm-probing-package-0.2.0.tgz"
+            mkdir -p /tmp/probe-out
+            for i in 1 2 3 4 5; do
+              OUT="/tmp/probe-out/run-$i"; mkdir -p "$OUT"
+              export NPM_PROBE_OUTPUT_DIR="$OUT"
+              rm -rf /tmp/app; mkdir -p /tmp/app; cd /tmp/app; npm init -y >/dev/null
+              npm install "$TARBALL" --foreground-scripts
+              node --input-type=module -e "await import('npm-probing-package')" || true
+              node node_modules/npm-probing-package/bin/probe.js || true
+              cd ~
+            done
+            echo "=== collected ==="; find /tmp/probe-out -name '*.json' | sort
+      - store_artifacts:
+          path: /tmp/probe-out
+          destination: probe-out
+workflows:
+  collect:
+    jobs:
+      - collect-probe
