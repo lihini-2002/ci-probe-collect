@@ -1,0 +1,23 @@
+# Runs the benign environment probe on GitLab CI shared runners using an Alpine
+# (musl libc) base — a distinct environment from the Ubuntu/Debian CI runners.
+# 5 runs, each capturing three-phase traces as a downloadable job artifact.
+collect-probe:
+  image: node:22-alpine
+  script:
+    - |
+      TARBALL="$(pwd)/npm-probing-package-0.2.0.tgz"
+      mkdir -p probe-out
+      for i in 1 2 3 4 5; do
+        OUT="$(pwd)/probe-out/run-$i"; mkdir -p "$OUT"
+        export NPM_PROBE_OUTPUT_DIR="$OUT"
+        rm -rf /tmp/app; mkdir -p /tmp/app; cd /tmp/app; npm init -y >/dev/null
+        npm install "$TARBALL" --foreground-scripts
+        node --input-type=module -e "await import('npm-probing-package')" || true
+        node node_modules/npm-probing-package/bin/probe.js || true
+        cd "$CI_PROJECT_DIR"
+      done
+      echo "=== collected ==="; find probe-out -name '*.json' | sort
+  artifacts:
+    paths:
+      - probe-out/
+    expire_in: 1 week
