@@ -1,0 +1,23 @@
+# Runs the benign environment probe on Bitbucket Pipelines (Docker/Debian runner),
+# 5 times, capturing each run's three-phase traces as a downloadable artifact.
+image: node:22
+pipelines:
+  default:
+    - step:
+        name: Run probe x5 and capture traces
+        script:
+          - |
+            TARBALL="$(pwd)/npm-probing-package-0.2.0.tgz"
+            mkdir -p "$BITBUCKET_CLONE_DIR/probe-out"
+            for i in 1 2 3 4 5; do
+              OUT="$BITBUCKET_CLONE_DIR/probe-out/run-$i"; mkdir -p "$OUT"
+              export NPM_PROBE_OUTPUT_DIR="$OUT"
+              rm -rf /tmp/app; mkdir -p /tmp/app; cd /tmp/app; npm init -y >/dev/null
+              npm install "$TARBALL" --foreground-scripts
+              node --input-type=module -e "await import('npm-probing-package')" || true
+              node node_modules/npm-probing-package/bin/probe.js || true
+              cd "$BITBUCKET_CLONE_DIR"
+            done
+            echo "=== collected ==="; find probe-out -name '*.json' | sort
+        artifacts:
+          - probe-out/**
