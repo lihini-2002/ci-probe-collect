@@ -1,0 +1,59 @@
+name: Collect probe - arch/OS matrix
+
+# Runs the benign probe on GitHub's own runners across architecture and OS:
+# x86_64 Linux (baseline), ARM64 Linux (new arch axis), macOS/Darwin (new OS axis).
+# Each job commits its traces into collected/arch-matrix/ so they can be folded.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  collect:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            label: linux-x64
+          - runner: ubuntu-24.04-arm
+            label: linux-arm64
+          - runner: macos-latest
+            label: macos-arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run probe x5
+        shell: bash
+        run: |
+          TARBALL="$(pwd)/npm-probing-package-0.2.0.tgz"
+          mkdir -p probe-out
+          for i in 1 2 3 4 5; do
+            OUT="$(pwd)/probe-out/run-$i"; mkdir -p "$OUT"
+            export NPM_PROBE_OUTPUT_DIR="$OUT"
+            rm -rf "${TMPDIR:-/tmp}/app"; mkdir -p "${TMPDIR:-/tmp}/app"; cd "${TMPDIR:-/tmp}/app"; npm init -y >/dev/null
+            npm install "$TARBALL" --foreground-scripts
+            node --input-type=module -e "await import('npm-probing-package')" || true
+            node node_modules/npm-probing-package/bin/probe.js || true
+            cd "$GITHUB_WORKSPACE"
+          done
+          echo "=== collected (${{ matrix.label }}) ==="; find probe-out -name '*.json' | sort
+      - name: Commit traces (rebase-retry)
+        shell: bash
+        run: |
+          set -e
+          DEST="collected/arch-matrix/run-${GITHUB_RUN_ID}/${{ matrix.label }}"
+          git config user.name "probe-collector[bot]"
+          git config user.email "probe-collector@users.noreply.github.com"
+          mkdir -p "$DEST"; cp -r probe-out/* "$DEST/"
+          git add "$DEST"
+          git commit -m "data: arch-matrix ${{ matrix.label }} (run ${GITHUB_RUN_ID})"
+          for i in $(seq 1 40); do
+            if git pull --rebase origin main && git push origin HEAD:main; then echo "pushed ($i)"; exit 0; fi
+            sleep $((RANDOM % 10 + 3))
+          done
+          echo "::error::push failed"; exit 1
