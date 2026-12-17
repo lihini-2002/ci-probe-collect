@@ -1,0 +1,4 @@
+{
+  "name": "probe-javascript-node (Debian)",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:22"
+}
